@@ -75,6 +75,8 @@
         selAfter: doc.selectedId ?? null,
       };
 
+      // Entradas descartadas do redo saem da contagem de pixels.
+      for (const e of redoStack) changedPixels -= e.idx.length;
       redoStack = [];
       if (idx.length > maxChangedPixels) {
         undoStack = [];

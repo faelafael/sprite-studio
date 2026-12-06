@@ -184,3 +184,37 @@ test('onChange e chamado a cada mudanca de pilha', () => {
   h.redo(d);
   assert.equal(calls, 3);
 });
+
+test('regressao: commit depois de undo nao infla o orcamento de pixels', () => {
+  const h = createHistory({ maxChangedPixels: 10 });
+  const d = makeDoc();
+  h.begin(d, 'A'); for (let i = 0; i < 6; i++) d.labels[i] = 1; h.commit(d);
+  assert.equal(h.undo(d), 'A');
+  h.begin(d, 'B'); for (let i = 6; i < 12; i++) d.labels[i] = 1;
+  assert.equal(h.commit(d), true);
+  assert.deepEqual(h.stats(), { entries: 1, changedPixels: 6 });
+  assert.equal(h.canUndo(), true);
+  assert.equal(h.undo(d), 'B');
+  assert.equal(labelsOf(d), 0);
+  assert.equal(h.redo(d), 'B');
+  assert.equal(labelsOf(d), 6);
+});
+
+test('regressao: varios undos antes de nova acao tiram todas as entradas do redo da contagem', () => {
+  const h = createHistory({ maxChangedPixels: 10 });
+  const d = makeDoc();
+  h.begin(d, 'A'); for (let i = 0; i < 3; i++) d.labels[i] = 1; h.commit(d);
+  h.begin(d, 'B'); for (let i = 3; i < 6; i++) d.labels[i] = 1; h.commit(d);
+  h.begin(d, 'C'); for (let i = 6; i < 9; i++) d.labels[i] = 1; h.commit(d);
+  assert.equal(h.stats().changedPixels, 9);
+  assert.equal(h.undo(d), 'C');
+  assert.equal(h.undo(d), 'B');
+  assert.equal(h.stats().changedPixels, 9); // A na pilha de undo (3) + B e C no redo (6)
+  h.begin(d, 'D'); for (let i = 10; i < 14; i++) d.labels[i] = 1;
+  assert.equal(h.commit(d), true);
+  assert.deepEqual(h.stats(), { entries: 2, changedPixels: 7 });
+  assert.equal(h.canRedo(), false);
+  assert.equal(h.undo(d), 'D');
+  assert.equal(h.undo(d), 'A');
+  assert.equal(h.undo(d), null);
+});
