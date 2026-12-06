@@ -5,6 +5,15 @@
 <div class="top-actions"><label class="button secondary file-button">Abrir imagem<input id="imageInput" type="file" accept="image/png,image/webp,image/gif,image/jpeg"></label><label class="button secondary file-button">Importar JSON<input id="jsonInput" type="file" accept="application/json,.json"></label><div class="divider-v"></div><input id="projectName" class="project-name" value="meu-sprite" aria-label="Nome do projeto"><button id="saveButton" class="button primary">Salvar no Cloud Shell</button><button id="exportButton" class="button secondary">Baixar JSON</button></div></header>
 <main class="layout">
 <aside class="left-panel">
+<section class="panel-section atlas-section">
+<div class="section-heading"><span>PIXEL ATLAS</span><span class="count-pill">1,4M</span></div>
+<form id="atlasSearchForm" class="atlas-search-form"><input id="atlasQuery" class="text-input" type="search" maxlength="120" placeholder="Ex.: dog, knight, tree…" autocomplete="off"><button id="atlasSearchButton" class="button primary full-width" type="submit">Buscar sprites</button></form>
+<div id="atlasSearchStatus" class="muted-note atlas-search-status">Pesquise pelas descrições do atlas. Cada sprite é 16 × 16 px.</div>
+<div id="atlasResults" class="atlas-results"><div class="group-empty">Seus resultados aparecerão aqui.</div></div>
+<button id="atlasMore" class="button secondary full-width" hidden>Carregar mais resultados</button>
+<div class="atlas-queue-header"><strong>Minha seleção</strong><span id="atlasQueueCount" class="count-pill">0</span></div>
+<div id="atlasQueue" class="atlas-queue"><div class="muted-note">Adicione sprites para editar em sequência.</div></div>
+</section>
 <section class="panel-section"><div class="section-heading"><span>FERRAMENTAS</span><span class="kbd-hint">B / E / G / P</span></div><div class="tool-grid">
 <button class="tool-button active" data-tool="paint"><span class="tool-icon">✎</span><span>Pintar grupo</span></button><button class="tool-button" data-tool="erase"><span class="tool-icon">◩</span><span>Remover rótulo</span></button><button class="tool-button" data-tool="bucket"><span class="tool-icon">▨</span><span>Preencher</span></button><button class="tool-button" data-tool="pivot"><span class="tool-icon">⌖</span><span>Definir pivô</span></button></div>
 <div class="field-row"><label for="brushSize">Tamanho do pincel</label><select id="brushSize" class="compact-select"><option value="1">1 px</option><option value="2">2 px</option><option value="3">3 px</option><option value="5">5 px</option></select></div><label class="check-row"><input type="checkbox" id="showGrid" checked><span>Mostrar grade</span></label></section>

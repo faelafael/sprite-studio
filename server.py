@@ -4,7 +4,19 @@ import json, os, re, tempfile
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlencode, urlparse
+from urllib.request import Request, urlopen
+
+ATLAS_DATASET = "Angais/pixel-art-atlas-1.4m"
+ATLAS_CONFIG = "default"
+ATLAS_SPLIT = "train"
+ATLAS_API = "https://datasets-server.huggingface.co"
+
+def atlas_json(endpoint, **params):
+    query = urlencode({"dataset": ATLAS_DATASET, "config": ATLAS_CONFIG, "split": ATLAS_SPLIT, **params})
+    request = Request(f"{ATLAS_API}/{endpoint}?{query}", headers={"User-Agent": "SpriteStudio/1.0"})
+    with urlopen(request, timeout=45) as response:
+        return json.loads(response.read().decode("utf-8"))
 
 ROOT = Path(__file__).resolve().parent
 PROJECTS = ROOT / "projects"
@@ -50,7 +62,84 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
     def do_GET(self):
-        path = unquote(urlparse(self.path).path)
+        parsed = urlparse(self.path)
+        path = unquote(parsed.path)
+        query = parse_qs(parsed.query)
+
+        if path == "/api/atlas/search":
+            term = query.get("q", [""])[0].strip()
+            if len(term) < 2:
+                return self.send_json(400, {"error": "Digite pelo menos 2 caracteres para buscar."})
+            try:
+                offset = max(0, int(query.get("offset", ["0"])[0]))
+                length = min(40, max(1, int(query.get("length", ["24"])[0])))
+                data = atlas_json("search", query=term, offset=offset, length=length)
+                results = []
+                for item in data.get("rows", []):
+                    row = item.get("row", {})
+                    image = row.get("image") or {}
+                    if not isinstance(image, dict) or not image.get("src"):
+                        continue
+                    results.append({
+                        "rowIndex": item.get("row_idx"),
+                        "rowId": row.get("row_id"),
+                        "caption": row.get("caption", ""),
+                        "subject": row.get("subject", ""),
+                        "src": image["src"],
+                        "width": image.get("width", 16),
+                        "height": image.get("height", 16),
+                    })
+                return self.send_json(200, {
+                    "query": term,
+                    "offset": offset,
+                    "total": data.get("num_rows_total", len(results)),
+                    "results": results,
+                })
+            except (ValueError, TypeError):
+                return self.send_json(400, {"error": "Paginação inválida."})
+            except Exception as exc:
+                return self.send_json(502, {"error": "O Hugging Face não respondeu à busca.", "detail": str(exc)[:240]})
+
+        if path == "/api/atlas/asset":
+            try:
+                row_index = int(query.get("row_idx", ["-1"])[0])
+                if not 0 <= row_index < 1_500_000:
+                    raise ValueError
+                data = atlas_json("rows", offset=row_index, length=1)
+                rows = data.get("rows", [])
+                if not rows or rows[0].get("row_idx") != row_index:
+                    return self.send_json(404, {"error": "Sprite não encontrado no atlas."})
+                image = rows[0].get("row", {}).get("image") or {}
+                src = image.get("src") if isinstance(image, dict) else None
+                if not src:
+                    return self.send_json(404, {"error": "O registro não contém imagem."})
+                request = Request(src, headers={"User-Agent": "SpriteStudio/1.0"})
+                with urlopen(request, timeout=45) as response:
+                    content = response.read(8 * 1024 * 1024 + 1)
+                if len(content) > 8 * 1024 * 1024:
+                    return self.send_json(502, {"error": "Imagem maior que 8 MB."})
+                if content.startswith(b"\x89PNG\r\n\x1a\n"):
+                    mime = "image/png"
+                elif content.startswith(b"\xff\xd8\xff"):
+                    mime = "image/jpeg"
+                elif content[:6] in (b"GIF87a", b"GIF89a"):
+                    mime = "image/gif"
+                elif len(content) > 12 and content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+                    mime = "image/webp"
+                else:
+                    return self.send_json(502, {"error": "O Hugging Face não retornou um arquivo de imagem válido."})
+                self.send_response(200)
+                self.send_header("Content-Type", mime)
+                self.send_header("Content-Length", str(len(content)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(content)
+                return
+            except (ValueError, TypeError):
+                return self.send_json(400, {"error": "Identificador do sprite inválido."})
+            except Exception as exc:
+                return self.send_json(502, {"error": "Não foi possível carregar o sprite.", "detail": str(exc)[:240]})
+
         if path == "/api/projects":
             items = []
             for f in sorted(PROJECTS.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
