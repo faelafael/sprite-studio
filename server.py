@@ -185,6 +185,10 @@ class Handler(BaseHTTPRequestHandler):
         ok, message = validate_map(data)
         if not ok:
             return self.send_json(400, {"error": message})
+        target = PROJECTS / (name + ".json")
+        overwrite = parse_qs(urlparse(self.path).query).get("overwrite", ["0"])[0] == "1"
+        if target.exists() and not overwrite:
+            return self.send_json(409, {"error": "Já existe um projeto com este nome.", "exists": True})
         fd, temp = tempfile.mkstemp(prefix=".save-", suffix=".tmp", dir=PROJECTS)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as stream:

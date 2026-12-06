@@ -1,7 +1,7 @@
 (() => {
 "use strict";
 const $=id=>document.getElementById(id),M=window.SpriteMap;
-const S={filename:"",mimeType:"image/png",dataUrl:"",width:0,height:0,pixels:null,labels:null,groups:[],selectedId:null,tool:"paint",brush:1,grid:true,scale:8,painting:false,atlasMeta:null,atlasQueue:[],dirty:false};
+const S={filename:"",mimeType:"image/png",dataUrl:"",width:0,height:0,pixels:null,labels:null,groups:[],selectedId:null,tool:"paint",brush:1,grid:true,scale:8,painting:false,atlasMeta:null,atlasQueue:[],dirty:false,storageName:null};
 let atlasOffset=0,atlasTotal=0,atlasTerm="",atlasBusy=false;
 const ATLAS_QUEUE_KEY="sprite-studio.atlas-queue";
 const COLORS=["#55c7a6","#f0a35e","#79a8f5","#d08bea","#e77f91","#d1bf62","#62c7d9","#a5c879","#e29dce","#a3aab8"];
@@ -108,17 +108,17 @@ function openImage(file,atlasMeta=null){
   if(!file)return;const r=new FileReader();r.onload=()=>{const img=new Image();img.onload=()=>{
    if(img.width>2048||img.height>2048){status("Limite da primeira versão: 2048×2048.");return;}
    const c=document.createElement("canvas");c.width=img.width;c.height=img.height;const x=c.getContext("2d",{willReadFrequently:true});x.imageSmoothingEnabled=false;x.drawImage(img,0,0);
-   S.filename=file.name;S.mimeType=file.type||"image/png";S.dataUrl=r.result;S.width=img.width;S.height=img.height;S.pixels=new Uint8ClampedArray(x.getImageData(0,0,img.width,img.height).data);S.labels=new Uint16Array(img.width*img.height);S.groups=[];S.selectedId=null;S.atlasMeta=atlasMeta?{...atlasMeta}:null;S.dirty=false;
+   S.filename=file.name;S.mimeType=file.type||"image/png";S.dataUrl=r.result;S.width=img.width;S.height=img.height;S.pixels=new Uint8ClampedArray(x.getImageData(0,0,img.width,img.height).data);S.labels=new Uint16Array(img.width*img.height);S.groups=[];S.selectedId=null;S.atlasMeta=atlasMeta?{...atlasMeta}:null;S.dirty=false;S.storageName=null;
    $("projectName").value=atlasMeta?slug("atlas-"+atlasMeta.rowIndex+"-"+atlasMeta.caption):slug(file.name.replace(/\.[^.]+$/,""));$("emptyState").hidden=true;$("canvasWrap").hidden=false;$("documentInfo").hidden=true;$("documentMeta").hidden=false;
    $("documentMeta").textContent=atlasMeta?atlasMeta.caption+" · "+img.width+"×"+img.height+" · Pixel Atlas #"+atlasMeta.rowIndex:file.name+" · "+img.width+"×"+img.height;$("canvasTitle").textContent=atlasMeta?atlasMeta.caption:file.name;renderGroups();fit();status(atlasMeta?"Sprite do Pixel Atlas carregado. Marque os grupos sobre os 16×16 pixels.":"Imagem carregada. Crie um grupo.");
   };img.onerror=()=>status("Não foi possível abrir a imagem.");img.src=r.result;};r.readAsDataURL(file);
 }
-function loadMap(data){
+function loadMap(data,storageName=null){
  const m=M.importMap(data),im=new Image();im.onload=()=>{
   if(im.width!==m.sprite.width||im.height!==m.sprite.height){status("Imagem e dimensões do mapa não correspondem.");return;}
   const c=document.createElement("canvas");c.width=im.width;c.height=im.height;const x=c.getContext("2d",{willReadFrequently:true});x.drawImage(im,0,0);
   S.width=im.width;S.height=im.height;S.pixels=new Uint8ClampedArray(x.getImageData(0,0,im.width,im.height).data);S.labels=Uint16Array.from(m.labelMap.data);S.groups=m.groups.map(g=>({...g}));S.selectedId=S.groups[0]?.id||null;
-  S.filename=m.sprite.filename||"sprite.png";S.mimeType=m.sprite.mimeType||"image/png";S.dataUrl=m.sprite.dataUrl;S.atlasMeta=m.sprite.atlas||null;S.dirty=false;$("projectName").value=slug(S.filename.replace(/\.[^.]+$/,""));$("canvasTitle").textContent=S.atlasMeta?.caption||S.filename;
+  S.filename=m.sprite.filename||"sprite.png";S.mimeType=m.sprite.mimeType||"image/png";S.dataUrl=m.sprite.dataUrl;S.atlasMeta=m.sprite.atlas||null;S.dirty=false;S.storageName=storageName;$("projectName").value=storageName||slug(S.filename.replace(/\.[^.]+$/,""));$("canvasTitle").textContent=S.atlasMeta?.caption||S.filename;
   $("emptyState").hidden=true;$("canvasWrap").hidden=false;$("documentInfo").hidden=true;$("documentMeta").hidden=false;$("documentMeta").textContent=(S.atlasMeta?S.atlasMeta.caption+" · Pixel Atlas #"+S.atlasMeta.rowIndex+" · ":"")+S.width+"×"+S.height+" · "+S.groups.length+" grupos";
   renderGroups();fit();status("Mapa carregado.");
  };im.onerror=()=>status("Imagem embutida no mapa não pôde ser aberta.");im.src=m.sprite.dataUrl;
@@ -127,10 +127,24 @@ function download(){
  if(!S.pixels){status("Abra uma imagem primeiro.");return;}const data=M.exportMap(currentMap()),blob=new Blob([data],{type:"application/json"}),a=document.createElement("a");
  a.href=URL.createObjectURL(blob);a.download=slug($("projectName").value)+".sprite-map.json";a.click();URL.revokeObjectURL(a.href);
 }
+async function postProject(name,overwrite){
+  return fetch("/api/projects/"+name+(overwrite?"?overwrite=1":""),{method:"POST",headers:{"Content-Type":"application/json"},body:M.exportMap(currentMap())});
+}
 async function save(){
-  if(!S.pixels){status("Abra uma imagem primeiro.");return;}const name=slug($("projectName").value);$("projectName").value=name;$("saveButton").disabled=true;status("Salvando no Cloud Shell…");
-  try{const r=await fetch("/api/projects/"+name,{method:"POST",headers:{"Content-Type":"application/json"},body:M.exportMap(currentMap())}),data=await r.json();if(!r.ok)throw Error(data.error||"Falha ao salvar.");S.dirty=false;if(S.atlasMeta){const queued=S.atlasQueue.find(item=>item.rowIndex===S.atlasMeta.rowIndex);if(queued){queued.savedName=name;persistAtlasQueue();renderAtlasQueue();}}status("Projeto salvo: "+name);await refresh();}
-  catch(e){status("Erro ao salvar: "+e.message);}finally{$("saveButton").disabled=false;}
+  if(!S.pixels){status("Abra uma imagem primeiro.");return;}
+  const name=slug($("projectName").value);$("projectName").value=name;
+  $("saveButton").disabled=true;status("Salvando no Cloud Shell…");
+  try{
+    let r=await postProject(name,name===S.storageName);
+    if(r.status===409){
+      if(!confirm('Já existe um projeto salvo como "'+name+'". Substituí-lo?')){status("Salvamento cancelado.");return;}
+      r=await postProject(name,true);
+    }
+    const data=await r.json();if(!r.ok)throw Error(data.error||"Falha ao salvar.");
+    S.storageName=name;S.dirty=false;
+    if(S.atlasMeta){const queued=S.atlasQueue.find(item=>item.rowIndex===S.atlasMeta.rowIndex);if(queued){queued.savedName=name;persistAtlasQueue();renderAtlasQueue();}}
+    status("Projeto salvo: "+name);await refresh();
+  }catch(e){status("Erro ao salvar: "+e.message);}finally{$("saveButton").disabled=false;}
 }
 async function refresh(){
   try{const r=await fetch("/api/projects"),data=await r.json(),s=$("savedProjects");s.innerHTML='<option value="">Selecionar projeto…</option>';for(const p of data.projects||[]){const o=document.createElement("option");o.value=p.name;o.textContent=p.name+" · "+Math.round(p.size/1024)+" KB";s.append(o);}}
@@ -214,7 +228,7 @@ async function loadAtlasItem(item){
     openImage(file,{dataset:"Angais/pixel-art-atlas-1.4m",split:"train",rowIndex:item.rowIndex,rowId:item.rowId,caption:item.caption,subject:item.subject});
   }catch(e){status("Não foi possível carregar o sprite: "+e.message);}
 }
-async function openSaved(){const name=$("savedProjects").value;if(!name)return;if(S.dirty&&!confirm("Há alterações não salvas. Descartar e abrir o projeto salvo?"))return;try{const r=await fetch("/api/projects/"+name),data=await r.json();if(!r.ok)throw Error(data.error);loadMap(data);$("projectName").value=name;}catch(e){status("Falha ao abrir: "+e.message);}}
+async function openSaved(){const name=$("savedProjects").value;if(!name)return;if(S.dirty&&!confirm("Há alterações não salvas. Descartar e abrir o projeto salvo?"))return;try{const r=await fetch("/api/projects/"+name),data=await r.json();if(!r.ok)throw Error(data.error);loadMap(data,name);}catch(e){status("Falha ao abrir: "+e.message);}}
 function reorder(delta){const g=group();if(!g)return;const arr=[...S.groups].sort((a,b)=>(a.zIndex||0)-(b.zIndex||0)),i=arr.findIndex(x=>x.id===g.id),j=i+delta;if(j<0||j>=arr.length)return;const z=g.zIndex;g.zIndex=arr[j].zIndex;arr[j].zIndex=z;S.dirty=true;renderGroups();draw();}
 function centerPivot(){
  const g=group();if(!g)return;let minX=S.width,minY=S.height,maxX=-1,maxY=-1;
