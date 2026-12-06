@@ -25,22 +25,30 @@ HOST, PORT = "127.0.0.1", 3004
 MAX_BODY = 32 * 1024 * 1024
 NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$")
 
+def is_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def is_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
 def validate_map(data):
     """Mesmo contrato de sprite-map.js (SpriteMap.validate): a API não grava mapas que o editor não abre."""
-    if not isinstance(data, dict) or data.get("format") != "sprite-map" or data.get("version") != 1:
+    if not isinstance(data, dict) or data.get("format") != "sprite-map" or not is_int(data.get("version")) or data.get("version") != 1:
         return False, "Formato inválido; esperado sprite-map v1."
     sprite, lm, groups = data.get("sprite"), data.get("labelMap"), data.get("groups")
     if not isinstance(sprite, dict) or not isinstance(lm, dict) or not isinstance(groups, list):
         return False, "O mapa precisa conter sprite, labelMap e groups."
     w, h = sprite.get("width"), sprite.get("height")
-    if not isinstance(w, int) or not isinstance(h, int) or not (1 <= w <= 2048 and 1 <= h <= 2048):
+    if not is_int(w) or not is_int(h) or not (1 <= w <= 2048 and 1 <= h <= 2048):
         return False, "Dimensões inválidas."
     if lm.get("encoding") != "uint16-row-major":
         return False, "Encoding do labelMap não suportado."
     values = lm.get("data")
     if not isinstance(values, list) or len(values) != w * h:
         return False, "Quantidade de rótulos diferente de width × height."
-    if any(not isinstance(v, int) or not 0 <= v <= 65535 for v in values):
+    if any(not is_int(v) or not 0 <= v <= 65535 for v in values):
         return False, "Índice de pixel inválido."
     ids, indexes, parents = set(), set(), {}
     for group in groups:
@@ -53,13 +61,16 @@ def validate_map(data):
             return False, f"id de grupo duplicado: {gid}."
         ids.add(gid)
         idx = group.get("index")
-        if not isinstance(idx, int) or not 1 <= idx <= 65535 or idx in indexes:
+        if not is_int(idx) or not 1 <= idx <= 65535 or idx in indexes:
             return False, "Os índices dos grupos precisam ser únicos (1–65535)."
         indexes.add(idx)
         pivot = group.get("pivot")
-        if not isinstance(pivot, dict) or not all(isinstance(pivot.get(k), (int, float)) for k in ("x", "y")):
+        if not isinstance(pivot, dict) or not all(is_num(pivot.get(k)) for k in ("x", "y")):
             return False, f"Pivô inválido em {gid}."
-        parents[gid] = group.get("parentId")
+        parent = group.get("parentId")
+        if parent is not None and not isinstance(parent, str):
+            return False, f"parentId inválido em {gid}."
+        parents[gid] = parent
     for gid, parent in parents.items():
         if parent is not None and parent not in ids:
             return False, f"parentId desconhecido em {gid}."
@@ -73,6 +84,7 @@ def validate_map(data):
     if any(v and v not in indexes for v in values):
         return False, "Pixel aponta para um índice de grupo inexistente."
     return True, ""
+
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "SpriteStudio/0.1"

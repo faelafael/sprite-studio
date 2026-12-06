@@ -104,6 +104,24 @@ function down(e){
 }
 function move(e){if(!S.pixels)return;const p=pos(e);$("pixelPosition").textContent="x: "+p.x+"  y: "+p.y;if(S.painting){paint(p.x,p.y,S.tool==="erase");draw();}}
 function up(){if(S.painting){S.painting=false;renderGroups();draw();}}
+const DRAFT_DB="sprite-studio-drafts",DRAFT_STORE="drafts",DRAFT_KEY="current";
+function openDraftDb(){return new Promise((resolve,reject)=>{const req=indexedDB.open(DRAFT_DB,1);req.onupgradeneeded=()=>req.result.createObjectStore(DRAFT_STORE);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}
+async function draftTx(mode,op){const db=await openDraftDb();try{return await new Promise((resolve,reject)=>{const tx=db.transaction(DRAFT_STORE,mode);const req=op(tx.objectStore(DRAFT_STORE));tx.oncomplete=()=>resolve(req.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});}finally{db.close();}}
+function clearDraft(){draftTx("readwrite",st=>st.delete(DRAFT_KEY)).catch(()=>{});}
+async function saveDraft(){
+  if(!S.pixels||!S.dirty)return;
+  try{await draftTx("readwrite",st=>st.put({savedAt:new Date().toISOString(),storageName:S.storageName,map:currentMap()},DRAFT_KEY));status("Rascunho salvo às "+new Date().toLocaleTimeString("pt-BR"));}
+  catch(e){status("Não foi possível salvar o rascunho: "+e.message);}
+}
+async function offerDraft(){
+  let record=null;
+  try{record=await draftTx("readonly",st=>st.get(DRAFT_KEY));}catch(e){return;}
+  if(!record||!record.map)return;
+  const when=new Date(record.savedAt).toLocaleString("pt-BR");
+  if(confirm("Há um rascunho não salvo de "+when+". OK: restaurar. Cancelar: descartá-lo.")){
+    try{loadMap(record.map,record.storageName,true);}catch(e){status("Rascunho inválido: "+e.message);}
+  }else{clearDraft();status("Rascunho descartado.");}
+}
 function confirmImageReplace(file){
   if(S.dirty&&!confirm("Há alterações não salvas. Descartar e abrir outra imagem?"))return;
   openImage(file);
@@ -116,19 +134,19 @@ function openImage(file,atlasMeta=null){
   if(!file)return;const r=new FileReader();r.onload=()=>{const img=new Image();img.onload=()=>{
    if(img.width>2048||img.height>2048){status("Limite da primeira versão: 2048×2048.");return;}
    const c=document.createElement("canvas");c.width=img.width;c.height=img.height;const x=c.getContext("2d",{willReadFrequently:true});x.imageSmoothingEnabled=false;x.drawImage(img,0,0);
-   S.filename=file.name;S.mimeType=file.type||"image/png";S.dataUrl=r.result;S.width=img.width;S.height=img.height;S.pixels=new Uint8ClampedArray(x.getImageData(0,0,img.width,img.height).data);S.labels=new Uint16Array(img.width*img.height);S.groups=[];S.selectedId=null;S.atlasMeta=atlasMeta?{...atlasMeta}:null;S.dirty=false;S.storageName=null;
+   S.filename=file.name;S.mimeType=file.type||"image/png";S.dataUrl=r.result;S.width=img.width;S.height=img.height;S.pixels=new Uint8ClampedArray(x.getImageData(0,0,img.width,img.height).data);S.labels=new Uint16Array(img.width*img.height);S.groups=[];S.selectedId=null;S.atlasMeta=atlasMeta?{...atlasMeta}:null;S.dirty=false;S.storageName=null;clearDraft();
    $("projectName").value=atlasMeta?slug("atlas-"+atlasMeta.rowIndex+"-"+atlasMeta.caption):slug(file.name.replace(/\.[^.]+$/,""));$("emptyState").hidden=true;$("canvasWrap").hidden=false;$("documentInfo").hidden=true;$("documentMeta").hidden=false;
    $("documentMeta").textContent=atlasMeta?atlasMeta.caption+" · "+img.width+"×"+img.height+" · Pixel Atlas #"+atlasMeta.rowIndex:file.name+" · "+img.width+"×"+img.height;$("canvasTitle").textContent=atlasMeta?atlasMeta.caption:file.name;renderGroups();fit();status(atlasMeta?"Sprite do Pixel Atlas carregado. Marque os grupos sobre os 16×16 pixels.":"Imagem carregada. Crie um grupo.");
   };img.onerror=()=>status("Não foi possível abrir a imagem.");img.src=r.result;};r.readAsDataURL(file);
 }
-function loadMap(data,storageName=null){
+function loadMap(data,storageName=null,fromDraft=false){
  const m=M.importMap(data),im=new Image();im.onload=()=>{
   if(im.width!==m.sprite.width||im.height!==m.sprite.height){status("Imagem e dimensões do mapa não correspondem.");return;}
   const c=document.createElement("canvas");c.width=im.width;c.height=im.height;const x=c.getContext("2d",{willReadFrequently:true});x.drawImage(im,0,0);
   S.width=im.width;S.height=im.height;S.pixels=new Uint8ClampedArray(x.getImageData(0,0,im.width,im.height).data);S.labels=Uint16Array.from(m.labelMap.data);S.groups=m.groups.map(g=>({...g}));S.selectedId=S.groups[0]?.id||null;
-  S.filename=m.sprite.filename||"sprite.png";S.mimeType=m.sprite.mimeType||"image/png";S.dataUrl=m.sprite.dataUrl;S.atlasMeta=m.sprite.atlas||null;S.dirty=false;S.storageName=storageName;$("projectName").value=storageName||slug(S.filename.replace(/\.[^.]+$/,""));$("canvasTitle").textContent=S.atlasMeta?.caption||S.filename;
+  S.filename=m.sprite.filename||"sprite.png";S.mimeType=m.sprite.mimeType||"image/png";S.dataUrl=m.sprite.dataUrl;S.atlasMeta=m.sprite.atlas||null;if(!fromDraft)clearDraft();S.dirty=fromDraft;S.storageName=storageName;$("projectName").value=storageName||slug(S.filename.replace(/\.[^.]+$/,""));$("canvasTitle").textContent=S.atlasMeta?.caption||S.filename;
   $("emptyState").hidden=true;$("canvasWrap").hidden=false;$("documentInfo").hidden=true;$("documentMeta").hidden=false;$("documentMeta").textContent=(S.atlasMeta?S.atlasMeta.caption+" · Pixel Atlas #"+S.atlasMeta.rowIndex+" · ":"")+S.width+"×"+S.height+" · "+S.groups.length+" grupos";
-  renderGroups();fit();status("Mapa carregado.");
+  renderGroups();fit();status(fromDraft?"Rascunho recuperado.":"Mapa carregado.");
  };im.onerror=()=>status("Imagem embutida no mapa não pôde ser aberta.");im.src=m.sprite.dataUrl;
 }
 function download(){
@@ -149,7 +167,7 @@ async function save(){
       r=await postProject(name,true);
     }
     const data=await r.json();if(!r.ok)throw Error(data.error||"Falha ao salvar.");
-    S.storageName=name;S.dirty=false;
+    S.storageName=name;S.dirty=false;clearDraft();
     if(S.atlasMeta){const queued=S.atlasQueue.find(item=>item.rowIndex===S.atlasMeta.rowIndex);if(queued){queued.savedName=name;persistAtlasQueue();renderAtlasQueue();}}
     status("Projeto salvo: "+name);await refresh();
   }catch(e){status("Erro ao salvar: "+e.message);}finally{$("saveButton").disabled=false;}
@@ -258,7 +276,7 @@ function setup(){
  $("zoomOut").onclick=()=>{if(!S.pixels)return;S.scale=Math.max(1,S.scale-1);$("spriteCanvas").style.width=S.width*S.scale+"px";$("spriteCanvas").style.height=S.height*S.scale+"px";$("zoomLabel").textContent=S.scale+"×";draw();};$("fitCanvas").onclick=fit;
  const zone=$("dropZone");zone.ondragover=e=>{e.preventDefault();zone.classList.add("drag-over");};zone.ondragleave=()=>zone.classList.remove("drag-over");zone.ondrop=e=>{e.preventDefault();zone.classList.remove("drag-over");const f=e.dataTransfer.files[0];if(f?.type.startsWith("image/"))confirmImageReplace(f);};
  document.addEventListener("keydown",e=>{if(["INPUT","TEXTAREA","SELECT"].includes(document.activeElement?.tagName))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="s"){e.preventDefault();save();return;}const k=e.key.toLowerCase();if(k==="b"||k==="1")tool("paint");if(k==="e"||k==="2")tool("erase");if(k==="g"||k==="3")tool("bucket");if(k==="p"||k==="4")tool("pivot");});
- window.addEventListener("resize",()=>{if(S.pixels)fit();});refresh();
+ window.addEventListener("resize",()=>{if(S.pixels)fit();});refresh();setInterval(saveDraft,4000);offerDraft();
 }
 setup();
 })();

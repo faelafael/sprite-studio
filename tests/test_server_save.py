@@ -92,6 +92,22 @@ class SaveConflictTest(unittest.TestCase):
         del body["groups"][0]["pivot"]
         self.assert_rejected(body, "Pivô")
 
+    def test_tipos_invalidos_sao_rejeitados(self):
+        cases = {
+            "version bool": (lambda b: b.__setitem__("version", True), "Formato"),
+            "width bool": (lambda b: b["sprite"].__setitem__("width", True), "Dimensões"),
+            "index bool": (lambda b: b["groups"][0].__setitem__("index", True), "índices"),
+            "rotulo bool": (lambda b: b["labelMap"]["data"].__setitem__(0, True), "Índice de pixel"),
+            "pivo bool": (lambda b: b["groups"][0].__setitem__("pivot", {"x": True, "y": 0}), "Pivô"),
+            "parentId lista": (lambda b: b["groups"][0].__setitem__("parentId", ["g"]), "parentId inválido"),
+            "parentId objeto": (lambda b: b["groups"][0].__setitem__("parentId", {"id": "g"}), "parentId inválido"),
+        }
+        for name, (mutate, fragment) in cases.items():
+            with self.subTest(name):
+                body = sample("a")
+                mutate(body)
+                self.assert_rejected(body, fragment)
+
 
 if __name__ == "__main__":
     unittest.main()
