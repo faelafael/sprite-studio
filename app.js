@@ -43,7 +43,7 @@ function preview(){
   {...canvas,zIndex:0,visible:true}
  ],canvas.width,canvas.height);
  c.width=canvas.width;c.height=canvas.height;ctx.imageSmoothingEnabled=false;
- ctx.putImageData(new ImageData(composite,canvas.width,canvas.height),0,0);
+ ctx.putImageData(new ImageData(new Uint8ClampedArray(composite),canvas.width,canvas.height),0,0);
  if(g){$("rotationValue").textContent=$("rotation").value+"°";$("pivotValue").textContent=g.pivot?g.pivot.x+", "+g.pivot.y:"não definido";}
 }
 function count(g){let n=0;for(const i of S.labels)if(i===g.index)n++;return n;}
@@ -104,6 +104,14 @@ function down(e){
 }
 function move(e){if(!S.pixels)return;const p=pos(e);$("pixelPosition").textContent="x: "+p.x+"  y: "+p.y;if(S.painting){paint(p.x,p.y,S.tool==="erase");draw();}}
 function up(){if(S.painting){S.painting=false;renderGroups();draw();}}
+function confirmImageReplace(file){
+  if(S.dirty&&!confirm("Há alterações não salvas. Descartar e abrir outra imagem?"))return;
+  openImage(file);
+}
+function pickImage(e){
+  const file=e.target.files[0];e.target.value="";
+  if(file)confirmImageReplace(file);
+}
 function openImage(file,atlasMeta=null){
   if(!file)return;const r=new FileReader();r.onload=()=>{const img=new Image();img.onload=()=>{
    if(img.width>2048||img.height>2048){status("Limite da primeira versão: 2048×2048.");return;}
@@ -236,7 +244,7 @@ function centerPivot(){
  if(maxX<0){status("Grupo vazio.");return;}g.pivot={x:(minX+maxX+1)/2,y:(minY+maxY+1)/2};S.dirty=true;updateProps();draw();status("Pivô centralizado.");
 }
 function setup(){
- $("imageInput").onchange=e=>openImage(e.target.files[0]);$("emptyImageInput").onchange=e=>openImage(e.target.files[0]);$("jsonInput").onchange=e=>{const f=e.target.files[0];if(!f)return;if(S.dirty&&!confirm("Há alterações não salvas. Descartar e importar o mapa?"))return;const r=new FileReader();r.onload=()=>{try{loadMap(JSON.parse(r.result));}catch(err){status("JSON inválido: "+err.message);}};r.readAsText(f);};
+ $("imageInput").onchange=pickImage;$("emptyImageInput").onchange=pickImage;$("jsonInput").onchange=e=>{const f=e.target.files[0];if(!f)return;if(S.dirty&&!confirm("Há alterações não salvas. Descartar e importar o mapa?"))return;const r=new FileReader();r.onload=()=>{try{loadMap(JSON.parse(r.result));}catch(err){status("JSON inválido: "+err.message);}};r.readAsText(f);};
  $("atlasSearchForm").onsubmit=e=>{e.preventDefault();searchAtlas(false);};$("atlasMore").onclick=()=>searchAtlas(true);restoreAtlasQueue();
  $("addGroup").onclick=addGroup;$("deleteGroup").onclick=deleteGroup;$("saveButton").onclick=save;$("exportButton").onclick=download;$("refreshProjects").onclick=refresh;$("loadProject").onclick=openSaved;
  $("groupName").oninput=e=>{const g=group();if(g){g.name=e.target.value;S.dirty=true;const row=[...$("groupList").querySelectorAll(".group-row")].find(r=>r.classList.contains("selected"));if(row)row.querySelector(".group-name").textContent=g.name;const old=$("groupParent").value;updateProps();$("groupParent").value=old;}};
@@ -248,7 +256,7 @@ function setup(){
  ["rotation","offsetX","offsetY"].forEach(id=>$(id).addEventListener("input",preview));$("resetTransform").onclick=()=>{$("rotation").value=0;$("offsetX").value=0;$("offsetY").value=0;preview();};
  $("zoomIn").onclick=()=>{if(!S.pixels)return;S.scale=Math.min(32,S.scale+1);$("spriteCanvas").style.width=S.width*S.scale+"px";$("spriteCanvas").style.height=S.height*S.scale+"px";$("zoomLabel").textContent=S.scale+"×";draw();};
  $("zoomOut").onclick=()=>{if(!S.pixels)return;S.scale=Math.max(1,S.scale-1);$("spriteCanvas").style.width=S.width*S.scale+"px";$("spriteCanvas").style.height=S.height*S.scale+"px";$("zoomLabel").textContent=S.scale+"×";draw();};$("fitCanvas").onclick=fit;
- const zone=$("dropZone");zone.ondragover=e=>{e.preventDefault();zone.classList.add("drag-over");};zone.ondragleave=()=>zone.classList.remove("drag-over");zone.ondrop=e=>{e.preventDefault();zone.classList.remove("drag-over");const f=e.dataTransfer.files[0];if(f?.type.startsWith("image/"))openImage(f);};
+ const zone=$("dropZone");zone.ondragover=e=>{e.preventDefault();zone.classList.add("drag-over");};zone.ondragleave=()=>zone.classList.remove("drag-over");zone.ondrop=e=>{e.preventDefault();zone.classList.remove("drag-over");const f=e.dataTransfer.files[0];if(f?.type.startsWith("image/"))confirmImageReplace(f);};
  document.addEventListener("keydown",e=>{if(["INPUT","TEXTAREA","SELECT"].includes(document.activeElement?.tagName))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="s"){e.preventDefault();save();return;}const k=e.key.toLowerCase();if(k==="b"||k==="1")tool("paint");if(k==="e"||k==="2")tool("erase");if(k==="g"||k==="3")tool("bucket");if(k==="p"||k==="4")tool("pivot");});
  window.addEventListener("resize",()=>{if(S.pixels)fit();});refresh();
 }

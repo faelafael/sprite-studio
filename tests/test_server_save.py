@@ -60,6 +60,38 @@ class SaveConflictTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(self.stored_group_name("meu"), "atualizado")
 
+    def assert_rejected(self, body, fragment):
+        status, response = self.post("invalido", body)
+        self.assertEqual(status, 400)
+        self.assertIn(fragment, response.get("error", ""))
+        self.assertFalse((server.PROJECTS / "invalido.json").exists())
+
+    def test_rotulo_orfao_e_rejeitado(self):
+        body = sample("a")
+        body["labelMap"]["data"] = [9, 0]
+        self.assert_rejected(body, "índice de grupo inexistente")
+
+    def test_id_duplicado_e_rejeitado(self):
+        body = sample("a")
+        body["groups"].append(dict(body["groups"][0], index=2))
+        self.assert_rejected(body, "duplicado")
+
+    def test_parent_desconhecido_e_rejeitado(self):
+        body = sample("a")
+        body["groups"][0]["parentId"] = "nao-existe"
+        self.assert_rejected(body, "parentId desconhecido")
+
+    def test_ciclo_de_hierarquia_e_rejeitado(self):
+        body = sample("a")
+        body["groups"][0]["parentId"] = "b"
+        body["groups"].append(dict(body["groups"][0], id="b", index=2, parentId="g"))
+        self.assert_rejected(body, "Ciclo")
+
+    def test_pivo_ausente_e_rejeitado(self):
+        body = sample("a")
+        del body["groups"][0]["pivot"]
+        self.assert_rejected(body, "Pivô")
+
 
 if __name__ == "__main__":
     unittest.main()
