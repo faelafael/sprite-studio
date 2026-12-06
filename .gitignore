@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+server.log
+server.pid
+*.bak-*
+projects/*
+assets/*
