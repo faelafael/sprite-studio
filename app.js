@@ -61,20 +61,22 @@ function renderGroups(){
   const row=document.createElement("div");row.className="group-row"+(g.id===S.selectedId?" selected":"");
   const choose=document.createElement("button");choose.className="group-select";const sw=document.createElement("span");sw.className="group-swatch";sw.style.background=g.color;
   const n=document.createElement("span");n.className="group-name";n.textContent=g.name;choose.append(sw,n);choose.onclick=()=>select(g.id);
-  const vis=document.createElement("button");vis.className="group-mini"+(g.visible===false?" off":"");vis.textContent=g.visible===false?"○":"◉";vis.title="Mostrar/ocultar";vis.onclick=()=>{g.visible=g.visible===false;markDirty();renderGroups();draw();};
-  const lock=document.createElement("button");lock.className="group-mini"+(g.locked?" off":"");lock.textContent=g.locked?"▣":"□";lock.title="Bloquear edição";lock.onclick=()=>{g.locked=!g.locked;markDirty();renderGroups();};
+  const vis=document.createElement("button");vis.className="group-mini"+(g.visible===false?" off":"");vis.textContent=g.visible===false?"○":"◉";vis.title="Mostrar/ocultar";vis.onclick=()=>{recordAction("Mostrar/ocultar grupo",()=>{g.visible=g.visible===false;});markDirty();renderGroups();draw();};
+  const lock=document.createElement("button");lock.className="group-mini"+(g.locked?" off":"");lock.textContent=g.locked?"▣":"□";lock.title="Bloquear edição";lock.onclick=()=>{recordAction("Bloquear grupo",()=>{g.locked=!g.locked;});markDirty();renderGroups();};
   row.append(choose,vis,lock);list.append(row);
  }
  updateProps();
 }
 function select(id){S.selectedId=id;renderGroups();draw();status("Grupo: "+(group()?.name||""));}
-function addGroup(){
+function addGroup(){recordAction("Criar grupo",createGroup);}
+function createGroup(){
   if(!S.pixels){status("Abra uma imagem antes de criar grupos.");return;}
   const used=new Set(S.groups.map(g=>g.index));let index=1;while(used.has(index)&&index<=65535)index++;if(index>65535){status("Limite de grupos atingido.");return;}
   const g={id:crypto.randomUUID?crypto.randomUUID():"g-"+Date.now()+"-"+index,name:"Grupo "+index,index,parentId:null,pivot:{x:Math.floor(S.width/2),y:Math.floor(S.height/2)},zIndex:S.groups.length,visible:true,locked:false,color:COLORS[(index-1)%COLORS.length]};
   S.groups.push(g);markDirty();select(g.id);tool("paint");status("Grupo criado. Pinte os pixels do sprite.");
 }
-function deleteGroup(){
+function deleteGroup(){recordAction("Excluir grupo",removeGroup);}
+function removeGroup(){
   const g=group();if(!g)return;if(S.groups.some(x=>x.parentId===g.id)){status("Antes de excluir, remova os grupos filhos.");return;}
   for(let i=0;i<S.labels.length;i++)if(S.labels[i]===g.index)S.labels[i]=0;
   S.groups=S.groups.filter(x=>x.id!==g.id);S.selectedId=S.groups[0]?.id||null;markDirty();renderGroups();draw();status("Grupo excluído.");
@@ -96,19 +98,26 @@ function bucket(x,y){
 function pos(e){const r=$("spriteCanvas").getBoundingClientRect();return{x:Math.floor((e.clientX-r.left)*S.width/r.width),y:Math.floor((e.clientY-r.top)*S.height/r.height)};}
 function down(e){
  if(!S.pixels)return;const p=pos(e);if(p.x<0||p.y<0||p.x>=S.width||p.y>=S.height)return;$("spriteCanvas").setPointerCapture(e.pointerId);
- if(S.tool==="pivot"){const g=group();if(!g)return;g.pivot=p;markDirty();updateProps();draw();status("Pivô definido: "+p.x+", "+p.y);return;}
- if(S.tool==="bucket"){bucket(p.x,p.y);renderGroups();draw();return;}
+ if(S.tool==="pivot"){const g=group();if(!g)return;recordAction("Definir pivô",()=>{g.pivot=p;});markDirty();updateProps();draw();status("Pivô definido: "+p.x+", "+p.y);return;}
+ if(S.tool==="bucket"){recordAction("Balde",()=>bucket(p.x,p.y));renderGroups();draw();return;}
  if(S.tool==="paint"&&!group()){status("Crie ou selecione um grupo antes de pintar.");return;}
  if(S.tool==="paint"&&group().locked){status("Grupo bloqueado.");return;}
- S.painting=true;paint(p.x,p.y,S.tool==="erase");draw();
+ S.painting=true;undoHistory.begin(S,S.tool==="erase"?"Borracha":"Pincelada");paint(p.x,p.y,S.tool==="erase");draw();
 }
 function move(e){if(!S.pixels)return;const p=pos(e);$("pixelPosition").textContent="x: "+p.x+"  y: "+p.y;if(S.painting){paint(p.x,p.y,S.tool==="erase");draw();}}
-function up(){if(S.painting){S.painting=false;renderGroups();draw();}}
+function up(){if(S.painting){S.painting=false;finishAction();renderGroups();draw();}}
 const DRAFT_DB="sprite-studio-drafts",DRAFT_STORE="drafts",DRAFT_KEY="current";
 function openDraftDb(){return new Promise((resolve,reject)=>{const req=indexedDB.open(DRAFT_DB,1);req.onupgradeneeded=()=>req.result.createObjectStore(DRAFT_STORE);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}
 async function draftTx(mode,op){const db=await openDraftDb();try{return await new Promise((resolve,reject)=>{const tx=db.transaction(DRAFT_STORE,mode);const req=op(tx.objectStore(DRAFT_STORE));tx.oncomplete=()=>resolve(req.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});}finally{db.close();}}
 const draftStore={write:record=>draftTx("readwrite",st=>st.put(record,DRAFT_KEY)),remove:()=>draftTx("readwrite",st=>st.delete(DRAFT_KEY))};
 let drafts=null;
+let undoHistory=null;
+function finishAction(){const r=undoHistory.commit(S);if(r==="too-large")status("Ação grande demais para o histórico; o histórico anterior foi limpo.");}
+function recordAction(label,fn){const owned=undoHistory.begin(S,label);try{return fn();}finally{if(owned)finishAction();}}
+function updateHistoryButtons(){const u=$("undoButton"),r=$("redoButton");if(u)u.disabled=!undoHistory.canUndo();if(r)r.disabled=!undoHistory.canRedo();}
+function afterHistory(msg){markDirty();renderGroups();draw();updateProps();status(msg);}
+function undo(){if(S.painting)return;const label=undoHistory.undo(S);if(!label){status("Nada para desfazer.");return;}afterHistory("Desfeito: "+label);}
+function redo(){if(S.painting)return;const label=undoHistory.redo(S);if(!label){status("Nada para refazer.");return;}afterHistory("Refeito: "+label);}
 function markDirty(){S.dirty=true;if(drafts)drafts.markDirty();}
 async function offerDraft(){
   let record=null;
@@ -131,7 +140,7 @@ function openImage(file,atlasMeta=null){
   if(!file)return;const r=new FileReader();r.onload=()=>{const img=new Image();img.onload=()=>{
    if(img.width>2048||img.height>2048){status("Limite da primeira versão: 2048×2048.");return;}
    const c=document.createElement("canvas");c.width=img.width;c.height=img.height;const x=c.getContext("2d",{willReadFrequently:true});x.imageSmoothingEnabled=false;x.drawImage(img,0,0);
-   S.filename=file.name;S.mimeType=file.type||"image/png";S.dataUrl=r.result;S.width=img.width;S.height=img.height;S.pixels=new Uint8ClampedArray(x.getImageData(0,0,img.width,img.height).data);S.labels=new Uint16Array(img.width*img.height);S.groups=[];S.selectedId=null;S.atlasMeta=atlasMeta?{...atlasMeta}:null;S.dirty=false;S.storageName=null;drafts.clear();
+   S.filename=file.name;S.mimeType=file.type||"image/png";S.dataUrl=r.result;S.width=img.width;S.height=img.height;S.pixels=new Uint8ClampedArray(x.getImageData(0,0,img.width,img.height).data);S.labels=new Uint16Array(img.width*img.height);S.groups=[];S.selectedId=null;S.atlasMeta=atlasMeta?{...atlasMeta}:null;S.dirty=false;S.storageName=null;drafts.clear();undoHistory.reset();
    $("projectName").value=atlasMeta?slug("atlas-"+atlasMeta.rowIndex+"-"+atlasMeta.caption):slug(file.name.replace(/\.[^.]+$/,""));$("emptyState").hidden=true;$("canvasWrap").hidden=false;$("documentInfo").hidden=true;$("documentMeta").hidden=false;
    $("documentMeta").textContent=atlasMeta?atlasMeta.caption+" · "+img.width+"×"+img.height+" · Pixel Atlas #"+atlasMeta.rowIndex:file.name+" · "+img.width+"×"+img.height;$("canvasTitle").textContent=atlasMeta?atlasMeta.caption:file.name;renderGroups();fit();status(atlasMeta?"Sprite do Pixel Atlas carregado. Marque os grupos sobre os 16×16 pixels.":"Imagem carregada. Crie um grupo.");
   };img.onerror=()=>status("Não foi possível abrir a imagem.");img.src=r.result;};r.readAsDataURL(file);
@@ -143,7 +152,7 @@ function loadMap(data,storageName=null,fromDraft=false){
   S.width=im.width;S.height=im.height;S.pixels=new Uint8ClampedArray(x.getImageData(0,0,im.width,im.height).data);S.labels=Uint16Array.from(m.labelMap.data);S.groups=m.groups.map(g=>({...g}));S.selectedId=S.groups[0]?.id||null;
   S.filename=m.sprite.filename||"sprite.png";S.mimeType=m.sprite.mimeType||"image/png";S.dataUrl=m.sprite.dataUrl;S.atlasMeta=m.sprite.atlas||null;if(fromDraft){S.dirty=true;drafts.adoptRestored();}else{S.dirty=false;drafts.clear();}S.storageName=storageName;$("projectName").value=storageName||slug(S.filename.replace(/\.[^.]+$/,""));$("canvasTitle").textContent=S.atlasMeta?.caption||S.filename;
   $("emptyState").hidden=true;$("canvasWrap").hidden=false;$("documentInfo").hidden=true;$("documentMeta").hidden=false;$("documentMeta").textContent=(S.atlasMeta?S.atlasMeta.caption+" · Pixel Atlas #"+S.atlasMeta.rowIndex+" · ":"")+S.width+"×"+S.height+" · "+S.groups.length+" grupos";
-  renderGroups();fit();status(fromDraft?"Rascunho recuperado.":"Mapa carregado.");
+  undoHistory.reset();renderGroups();fit();status(fromDraft?"Rascunho recuperado.":"Mapa carregado.");
  };im.onerror=()=>status("Imagem embutida no mapa não pôde ser aberta.");im.src=m.sprite.dataUrl;
 }
 function download(){
@@ -257,19 +266,22 @@ async function loadAtlasItem(item){
   }catch(e){status("Não foi possível carregar o sprite: "+e.message);}
 }
 async function openSaved(){const name=$("savedProjects").value;if(!name)return;if(S.dirty&&!confirm("Há alterações não salvas. Descartar e abrir o projeto salvo?"))return;try{const r=await fetch("/api/projects/"+name),data=await r.json();if(!r.ok)throw Error(data.error);loadMap(data,name);}catch(e){status("Falha ao abrir: "+e.message);}}
-function reorder(delta){const g=group();if(!g)return;const arr=[...S.groups].sort((a,b)=>(a.zIndex||0)-(b.zIndex||0)),i=arr.findIndex(x=>x.id===g.id),j=i+delta;if(j<0||j>=arr.length)return;const z=g.zIndex;g.zIndex=arr[j].zIndex;arr[j].zIndex=z;markDirty();renderGroups();draw();}
-function centerPivot(){
+function reorder(delta){recordAction("Reordenar camadas",()=>reorderLayer(delta));}
+function reorderLayer(delta){const g=group();if(!g)return;const arr=[...S.groups].sort((a,b)=>(a.zIndex||0)-(b.zIndex||0)),i=arr.findIndex(x=>x.id===g.id),j=i+delta;if(j<0||j>=arr.length)return;const z=g.zIndex;g.zIndex=arr[j].zIndex;arr[j].zIndex=z;markDirty();renderGroups();draw();}
+function centerPivot(){recordAction("Centralizar pivô",centerPivotLayer);}
+function centerPivotLayer(){
  const g=group();if(!g)return;let minX=S.width,minY=S.height,maxX=-1,maxY=-1;
  for(let i=0;i<S.labels.length;i++)if(S.labels[i]===g.index){const x=i%S.width,y=Math.floor(i/S.width);minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);}
  if(maxX<0){status("Grupo vazio.");return;}g.pivot={x:(minX+maxX+1)/2,y:(minY+maxY+1)/2};markDirty();updateProps();draw();status("Pivô centralizado.");
 }
 function setup(){
- $("imageInput").onchange=pickImage;$("emptyImageInput").onchange=pickImage;$("jsonInput").onchange=e=>{const f=e.target.files[0];if(!f)return;if(S.dirty&&!confirm("Há alterações não salvas. Descartar e importar o mapa?"))return;const r=new FileReader();r.onload=()=>{try{loadMap(JSON.parse(r.result));}catch(err){status("JSON inválido: "+err.message);}};r.readAsText(f);};
+ undoHistory=HistoryModule.createHistory({onChange:updateHistoryButtons});$("undoButton").onclick=undo;$("redoButton").onclick=redo;$("imageInput").onchange=pickImage;$("emptyImageInput").onchange=pickImage;$("jsonInput").onchange=e=>{const f=e.target.files[0];if(!f)return;if(S.dirty&&!confirm("Há alterações não salvas. Descartar e importar o mapa?"))return;const r=new FileReader();r.onload=()=>{try{loadMap(JSON.parse(r.result));}catch(err){status("JSON inválido: "+err.message);}};r.readAsText(f);};
  $("atlasSearchForm").onsubmit=e=>{e.preventDefault();searchAtlas(false);};$("atlasMore").onclick=()=>searchAtlas(true);restoreAtlasQueue();
  $("addGroup").onclick=addGroup;$("deleteGroup").onclick=deleteGroup;$("saveButton").onclick=save;$("exportButton").onclick=download;$("refreshProjects").onclick=refresh;$("loadProject").onclick=openSaved;
  $("groupName").oninput=e=>{const g=group();if(g){g.name=e.target.value;markDirty();const row=[...$("groupList").querySelectorAll(".group-row")].find(r=>r.classList.contains("selected"));if(row)row.querySelector(".group-name").textContent=g.name;const old=$("groupParent").value;updateProps();$("groupParent").value=old;}};
  $("groupColor").oninput=e=>{const g=group();if(g){g.color=e.target.value;markDirty();renderGroups();draw();}};
- $("groupParent").onchange=e=>{const g=group();if(!g)return;let id=e.target.value||null;let cursor=id;while(cursor){if(cursor===g.id){status("Essa relação criaria um ciclo.");e.target.value=g.parentId||"";return;}cursor=S.groups.find(x=>x.id===cursor)?.parentId||null;}g.parentId=id;markDirty();status("Grupo pai atualizado.");};
+ $("groupName").onfocus=()=>undoHistory.begin(S,"Renomear grupo");$("groupName").onblur=finishAction;$("groupColor").onfocus=()=>undoHistory.begin(S,"Cor do grupo");$("groupColor").onblur=finishAction;
+ $("groupParent").onchange=e=>recordAction("Alterar grupo pai",()=>{const g=group();if(!g)return;let id=e.target.value||null;let cursor=id;while(cursor){if(cursor===g.id){status("Essa relação criaria um ciclo.");e.target.value=g.parentId||"";return;}cursor=S.groups.find(x=>x.id===cursor)?.parentId||null;}g.parentId=id;markDirty();status("Grupo pai atualizado.");});
  $("lowerGroup").onclick=()=>reorder(-1);$("raiseGroup").onclick=()=>reorder(1);$("centerPivot").onclick=centerPivot;
  document.querySelectorAll(".tool-button").forEach(b=>b.onclick=()=>tool(b.dataset.tool));$("brushSize").onchange=e=>S.brush=Number(e.target.value);$("showGrid").onchange=e=>{S.grid=e.target.checked;draw();};
  $("spriteCanvas").addEventListener("pointerdown",down);$("spriteCanvas").addEventListener("pointermove",move);$("spriteCanvas").addEventListener("pointerup",up);$("spriteCanvas").addEventListener("pointercancel",up);
@@ -277,7 +289,8 @@ function setup(){
  $("zoomIn").onclick=()=>{if(!S.pixels)return;S.scale=Math.min(32,S.scale+1);$("spriteCanvas").style.width=S.width*S.scale+"px";$("spriteCanvas").style.height=S.height*S.scale+"px";$("zoomLabel").textContent=S.scale+"×";draw();};
  $("zoomOut").onclick=()=>{if(!S.pixels)return;S.scale=Math.max(1,S.scale-1);$("spriteCanvas").style.width=S.width*S.scale+"px";$("spriteCanvas").style.height=S.height*S.scale+"px";$("zoomLabel").textContent=S.scale+"×";draw();};$("fitCanvas").onclick=fit;
  const zone=$("dropZone");zone.ondragover=e=>{e.preventDefault();zone.classList.add("drag-over");};zone.ondragleave=()=>zone.classList.remove("drag-over");zone.ondrop=e=>{e.preventDefault();zone.classList.remove("drag-over");const f=e.dataTransfer.files[0];if(f?.type.startsWith("image/"))confirmImageReplace(f);};
- document.addEventListener("keydown",e=>{if(["INPUT","TEXTAREA","SELECT"].includes(document.activeElement?.tagName))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="s"){e.preventDefault();save();return;}const k=e.key.toLowerCase();if(k==="b"||k==="1")tool("paint");if(k==="e"||k==="2")tool("erase");if(k==="g"||k==="3")tool("bucket");if(k==="p"||k==="4")tool("pivot");});
+ document.addEventListener("keydown",e=>{if(["INPUT","TEXTAREA","SELECT"].includes(document.activeElement?.tagName))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="s"){e.preventDefault();save();return;}if(HistoryModule.isTextEntry(document.activeElement))return;if((e.ctrlKey||e.metaKey)&&!e.altKey){const k0=e.key.toLowerCase();if(k0==="z"&&!e.shiftKey){e.preventDefault();undo();return;}if((k0==="z"&&e.shiftKey)||(k0==="y"&&e.ctrlKey&&!e.metaKey)){e.preventDefault();redo();return;}}
+ const k=e.key.toLowerCase();if(k==="b"||k==="1")tool("paint");if(k==="e"||k==="2")tool("erase");if(k==="g"||k==="3")tool("bucket");if(k==="p"||k==="4")tool("pivot");});
  window.addEventListener("resize",()=>{if(S.pixels)fit();});refresh();drafts=DraftCoordinator.createDraftCoordinator({store:draftStore,hasSprite:()=>!!S.pixels,buildRecord:()=>({savedAt:new Date().toISOString(),storageName:S.storageName,map:currentMap()}),onStatus:msg=>status(msg),delayMs:1000,setTimer:(fn,ms)=>setTimeout(fn,ms),clearTimer:id=>clearTimeout(id)});offerDraft();
 }
 setup();
