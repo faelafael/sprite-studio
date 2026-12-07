@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sprite Studio - Player</title>
+<style>
+  body{margin:0;background:#11151c;color:#e9edf3;font-family:system-ui,sans-serif}
+  .player{display:flex;flex-direction:column;align-items:center;gap:12px;padding:20px;min-height:100vh;box-sizing:border-box}
+  h1{font-size:18px;margin:0;font-weight:600}
+  .stage{background:repeating-conic-gradient(#1b2330 0% 25%,#141a24 0% 50%) 50%/16px 16px;padding:12px;border-radius:8px;max-width:100%;overflow:auto}
+  canvas{display:block;image-rendering:pixelated;image-rendering:crisp-edges}
+  .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center}
+  button,select{font:inherit;padding:6px 10px;border-radius:6px;border:1px solid #33405a;background:#1d2736;color:inherit}
+  #status{font-variant-numeric:tabular-nums;opacity:.85;font-size:13px}
+  #error{color:#ff8a8a;max-width:680px;white-space:pre-wrap;font-size:13px}
+</style></head>
+<body><main class="player">
+  <h1 id="title">Player</h1>
+  <div class="stage"><canvas id="stage" width="1" height="1"></canvas></div>
+  <div class="controls">
+    <button id="toggle" type="button" disabled>Pausar</button>
+    <button id="restart" type="button" disabled>Reiniciar</button>
+    <label><input id="loop" type="checkbox" checked> Repetir</label>
+    <label>Velocidade <select id="speed"><option value="0.25">0,25x</option><option value="0.5">0,5x</option><option value="1" selected>1x</option><option value="2">2x</option></select></label>
+    <label>Escala <select id="scale"><option value="4">4x</option><option value="8" selected>8x</option><option value="12">12x</option><option value="16">16x</option></select></label>
+  </div>
+  <div id="status"></div>
+  <div id="error"></div>
+</main>
+<script src="/sprite-map.js"></script><script src="/animation.js"></script><script src="/player-params.js"></script><script src="/player.js"></script>
+</body></html>
