@@ -1,0 +1,156 @@
+{
+  "format": "sprite-map",
+  "version": 1,
+  "sprite": {
+    "width": 8,
+    "height": 8,
+    "filename": "demo.png",
+    "mimeType": "image/png",
+    "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAMElEQVR42mNgIBacqLD5j4xRJFNSUsCCIiIiKAr+AwFOE1AksSmwqTgBxsQrIBsAAJsHRGz+MTiYAAAAAElFTkSuQmCC"
+  },
+  "labelMap": {
+    "encoding": "uint16-row-major",
+    "data": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      1,
+      1,
+      1,
+      0,
+      0,
+      0,
+      4,
+      1,
+      3,
+      1,
+      1,
+      0,
+      5,
+      0,
+      0,
+      1,
+      1,
+      1,
+      1,
+      5,
+      0,
+      0,
+      0,
+      1,
+      1,
+      1,
+      1,
+      2,
+      2,
+      0,
+      0,
+      1,
+      1,
+      1,
+      1,
+      2,
+      2,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "groups": [
+    {
+      "id": "corpo",
+      "name": "corpo",
+      "index": 1,
+      "parentId": null,
+      "pivot": {
+        "x": 4,
+        "y": 4
+      },
+      "zIndex": 0,
+      "visible": true,
+      "locked": false
+    },
+    {
+      "id": "braco",
+      "name": "braco",
+      "index": 2,
+      "parentId": "corpo",
+      "pivot": {
+        "x": 6,
+        "y": 4
+      },
+      "zIndex": 1,
+      "visible": true,
+      "locked": false
+    },
+    {
+      "id": "olho_aberto",
+      "name": "olho_aberto",
+      "index": 3,
+      "parentId": "corpo",
+      "pivot": {
+        "x": 3,
+        "y": 2
+      },
+      "zIndex": 2,
+      "visible": true,
+      "locked": false
+    },
+    {
+      "id": "olho_fechado",
+      "name": "olho_fechado",
+      "index": 4,
+      "parentId": "corpo",
+      "pivot": {
+        "x": 1,
+        "y": 2
+      },
+      "zIndex": 2,
+      "visible": false,
+      "locked": false
+    },
+    {
+      "id": "contorno_braco",
+      "name": "contorno_braco",
+      "index": 5,
+      "parentId": null,
+      "pivot": {
+        "x": 6,
+        "y": 4
+      },
+      "zIndex": 3,
+      "visible": true,
+      "locked": false
+    }
+  ],
+  "rig": {
+    "version": 1,
+    "links": [
+      {
+        "outline": "contorno_braco",
+        "part": "braco"
+      }
+    ]
+  }
+}
