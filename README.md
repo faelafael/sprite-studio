@@ -56,3 +56,12 @@ O formato atual é `sprite-map`, versão 1. A imagem original fica em `sprite`; 
 - O preenchimento usa igualdade RGBA exata.
 - Os projetos salvos são JSONs que incorporam a imagem original e podem ficar grandes.
 - O servidor é destinado a uso local ou atrás de um proxy/túnel autenticado. Não o exponha diretamente à internet pública.
+
+## Animação e Player
+
+Animações são arquivos separados do personagem (ver [docs/animation-format.md](docs/animation-format.md)). Frames discretos e trilhas livres podem ser combinados na mesma animação, e contornos podem seguir a parte à qual pertencem.
+
+- Player: `/player.html?character=examples/demo-character.json&animation=examples/demo-animation.json`
+- Testes: `node --test tests/animation.test.js tests/examples.test.js tests/player-params.test.js tests/hyperframes-adapter.test.js`
+
+O adaptador para o HyperFrames está implementado, mas o contrato de entrada dele não foi validado.

@@ -5,3 +5,4 @@ server.pid
 *.bak-*
 projects/*
 assets/*
+animations/*
